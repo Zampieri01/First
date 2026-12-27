@@ -66,7 +66,7 @@ const until = async (p, fn, arg, t = 8000) => { try { await p.waitForFunction(fn
   ok(await until(admin, () => document.querySelector('#alertbtn') && document.querySelector('#alertbtn').dataset.n === '2'), 'botão conta 2 alertas (Carla em M e Davi em T; Eva só rascunho, dia com meta 3, turno tirado e dia passado ficam de fora)');
   let st = await btnState(admin);
   ok(/alert-red/.test(st.cls) && !st.dis && st.txt === 'Enviar alertas (2)', 'com pendência o botão fica vermelho, habilitado e escrito "Enviar alertas (2)": ' + JSON.stringify(st));
-  ok(/2 turnos acima da meta \(2 pessoas\)/.test(st.hint), 'texto ao lado diz quantos turnos e pessoas esperam aviso: ' + st.hint);
+  ok(/2 turnos acima da meta esperando aviso \(1 resumo para você\)/.test(st.hint), 'texto ao lado diz quantos turnos esperam aviso: ' + st.hint);
   ok(await admin.locator('#accessbar #alertwrap').count() === 1, 'o botão fica na barra do administrador, em qualquer aba');
   await admin.click('button[role=tab]:has-text("Pessoas")');
   ok(await admin.locator('#alertbtn.alert-red').count() === 1, 'o botão continua visível e vermelho ao trocar de aba');

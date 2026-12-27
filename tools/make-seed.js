@@ -128,12 +128,14 @@ function build() {
   docs['config/admin'] = { login: 'admin', ...cred(PASSWORD) };
   docs['config/access'] = { open: true, months: ['2027-02'], updatedAt: Date.now() };
   docs['config/main'] = { shifts: shiftsCfg, updatedAt: Date.now() };
-  docs['alerts/main'] = { to: 'alertas@exemplo.com', from: 'escala@exemplo.com', sent: {} };
+  docs['alerts/main'] = { to: 'alertas@example.com', from: 'escala@example.com', sent: {}, notified: {} };
   const ids = {};
   const all = [...OPS.map((n, i) => ({ n, sup: false, i })), ...SUPS.map((n, i) => ({ n, sup: true, i }))];
   for (const { n, sup, i } of all) {
     const lg = login(n), id = 'u_' + lg;
     ids[lg] = { id, name: n };
+    // e-mail fictício (domínio reservado example.com); Lucas e Karen ficam sem e-mail de propósito, para a demonstração mostrar esse caso
+    if (!['lucas', 'karen'].includes(lg)) docs['contacts/' + id] = { email: lg + '@example.com', updatedAt: Date.now() };
     const base = { name: n, login: lg, ...cred(PASSWORD), createdAt: Date.now(), mustChange: false, pwv: 1, num: i + 1 };
     if (sup) docs['users/' + id] = { ...base, role: 'sup', sDays: 14, wkDays: 4 };
     else {

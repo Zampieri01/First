@@ -27,7 +27,8 @@ It was built for real use by a team of about 25 people picking their shifts for 
 - Editable shifts and targets, including a **different target per weekday** (for example, no reinforcement shift on Saturdays and only one on Sundays).
 - People management (operator or supervisor), leaves of absence with proportional target recalculation, and 24-hour duty shifts (SVC).
 - **Overall schedule**: a spreadsheet-like grid with only the submitted schedules, weekends in another color, red letters for "needs", supervisors first and then operators, ordered by person number. It exports a real `.xlsx` (built by hand, no library) or copies the rows to paste into another sheet.
-- **Over-target alerts**: the "Send alerts" button turns red when someone submits a schedule that goes over a shift's target and sends an email through AgentMail; a daily scheduled task runs the same check every morning.
+- **Over-target alerts**: the "Send alerts" button turns red when someone submits a schedule that goes over a shift's target. Right below it, a list shows **how many shifts are in conflict and on which days** (with each one's status: waiting, pending, already notified, or people without an email).
+- **Email to everyone in the full shift**: each person's profile has an email field. When the button is clicked (or when the daily 8 a.m. scheduled task runs), **everyone in that shift** gets a notice that it is full, sent through AgentMail; someone in several full shifts gets a single email. The system **records who was already notified**, per person and per shift, so repeated clicks, page reloads or the daily task never resend anything. The administrator gets a summary of who was notified, who failed and who has no email.
 
 ![Administrator's overall schedule](docs/admin-escala-geral.png)
 
@@ -36,10 +37,11 @@ It was built for real use by a team of about 25 people picking their shifts for 
 ## How it works
 
 - **A single file**: plain HTML + JavaScript, no framework and no build step ([`app/index.html`](app/index.html)).
-- **Real-time database** from the Claude Artifacts runtime (the `db` capability): each shift of each day is a document, and `onSnapshot` keeps every screen in sync. Permissions are path rules (for example, only the administrator can read `config/admin` and `alerts`).
+- **Real-time database** from the Claude Artifacts runtime (the `db` capability): each shift of each day is a document, and `onSnapshot` keeps every screen in sync. Permissions are path rules (for example, only the administrator can read `config/admin`, `alerts` and `contacts`).
 - **Race-free booking**: two people grabbing the last spot at the same time are sorted out with a short per-document *lease*. Whoever holds the lease re-reads the shift, checks the target and only then writes; the other person gets "shift full".
 - **Passwords** are stored only as PBKDF2-SHA256 hashes (120,000 iterations, random salt); the password itself is never saved or present in the code.
-- **Email** uses the `mcp` capability (the administrator's own AgentMail connector) and a scheduled task that reads the database and sends only when there is an alert.
+- **Email** uses the `mcp` capability (the administrator's own AgentMail connector) and a scheduled task that reads the database and sends only when there is an alert. People's addresses live in `contacts/{id}`, a document only the administrator can read or write, never in the public user list. Who was already notified is recorded in `alerts/main`.
+- **No repeated notices**: every send writes a `person|day|shift` key before anything else, and the next check skips keys already recorded. If an email fails, only that person stays pending.
 - **`.xlsx` export** is generated in the browser: the ZIP container and the Office Open XML are written by hand.
 
 ## Repository layout
@@ -48,7 +50,7 @@ It was built for real use by a team of about 25 people picking their shifts for 
 |---|---|
 | [`app/`](app/index.html) | The complete system, as published |
 | [`demo/`](demo/index.html) | The demo: the same app + a fake Claude runtime in the browser + fictional data |
-| [`tests/`](tests) | End-to-end Playwright tests (500+ checks) and the database simulator |
+| [`tests/`](tests) | End-to-end Playwright tests (about 580 checks) and the database simulator |
 | [`tools/`](tools) | Generate the fictional seed data and build the demo |
 | [`docs/`](docs) | Screenshots |
 
@@ -64,7 +66,7 @@ npm test                                  # runs the tests (needs the server abo
 node tools/make-seed.js && node tools/build-demo.js   # regenerates the fictional data and the demo
 ```
 
-The tests use a simulator of the Claude database ([`tests/mock.js`](tests/mock.js)): an IndexedDB-backed store, cross-tab notifications and a fake email connector. The same simulator is what lets the demo run outside Claude.
+The tests use a simulator of the Claude database ([`tests/mock.js`](tests/mock.js)): an IndexedDB-backed store, cross-tab notifications and a fake email connector (which can also simulate delivery failures). The same simulator is what lets the demo run outside Claude.
 
 ## Notes
 

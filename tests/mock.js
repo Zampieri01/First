@@ -35,7 +35,7 @@
     return {
       where: (f, op, v) => mkQuery(col, [...filters, [f, op, v]]),
       get: async () => run(),
-      onSnapshot(next) { return feed(run, next); },
+      onSnapshot(next) { (window.__listened = window.__listened || []).push(col); return feed(run, next); },
     };
   }
   const slow = () => new Promise(r => setTimeout(r, 15));
@@ -70,7 +70,7 @@
   // AgentMail falso: registra as chamadas; CFG.mcpFail simula erro do envio, CFG.noMcp simula conta sem a capacidade
   const mcpCalls = (window.__mcpCalls = []);
   const mcp = {
-    callTool: async (server, tool, input) => { mcpCalls.push({ server, tool, input: clone(input) }); await slow(); if (CFG.mcpFail) throw Object.assign(new Error('falha simulada'), { code: 'tool_error' }); return { payload: { messageId: 'm' + mcpCalls.length } }; },
+    callTool: async (server, tool, input) => { mcpCalls.push({ server, tool, input: clone(input) }); await slow(); if (CFG.failTo && (input.to || []).includes(CFG.failTo)) throw Object.assign(new Error('destinatário recusado'), { code: 'tool_error' }); if (CFG.mcpFail) throw Object.assign(new Error('falha simulada'), { code: 'tool_error' }); return { payload: { messageId: 'm' + mcpCalls.length } }; },
     server: async () => { throw new Error('não usado'); },
   };
   window.claude = { use: async name => name === 'db' ? db : name === 'user' ? user : name === 'mcp' ? (CFG.noMcp ? null : mcp) : null };

@@ -396,7 +396,7 @@ function seedCred(pw) {
     const o = await p.locator(`.day[data-d="${D5}"] .face`).evaluate(e => { const c = getComputedStyle(e); return { color: c.color, border: c.borderTopColor, w: c.borderTopWidth }; });
     ok(o.color === 'rgb(255, 230, 0)' && o.border === 'rgb(225, 29, 46)', `${n}: quem está no turno acima da meta vê borda vermelha e letra amarela`);
   }
-  await DA.screenshot({ path: '/home/claude/test/n2-over.png', clip: { x: 0, y: 60, width: 1280, height: 300 } });
+  await DA.screenshot({ path: '/tmp/escala-shots/n2-over.png', clip: { x: 0, y: 60, width: 1280, height: 300 } });
   await F.waitForSelector(`.day[data-d="${D5}"] .cnt.over`); ok(true, 'a contagem 3/2 também aparece em vermelho');
   ok(!(await A.locator(`.day[data-d="${D5}"] .face`).evaluate(e => e.classList.contains('over'))), 'quem não está no turno não recebe o destaque no próprio dia');
   await admin.click('role=tab[name="Escala do mês"]');
@@ -451,12 +451,12 @@ function seedCred(pw) {
   ok(true, 'segunda às 06:00 (48 h depois do fim do último P) é permitida');
 
   await E.waitForTimeout(300);
-  await E.screenshot({ path: '/home/claude/test/n2-edu.png' });
+  await E.screenshot({ path: '/tmp/escala-shots/n2-edu.png' });
   await DA.setViewportSize({ width: 390, height: 900 }); await DA.waitForTimeout(300);
-  await DA.screenshot({ path: '/home/claude/test/n2-dani-mobile.png' });
+  await DA.screenshot({ path: '/tmp/escala-shots/n2-dani-mobile.png' });
   await DA.setViewportSize({ width: 1280, height: 820 });
   await admin.click('role=tab[name="Escalas enviadas"]'); await admin.waitForTimeout(300);
-  await admin.screenshot({ path: '/home/claude/test/n2-envios.png' });
+  await admin.screenshot({ path: '/tmp/escala-shots/n2-envios.png' });
   /* ================= M e P no mesmo dia (MP) ================= */
   const G = await newUser('Gabi Dias', 'gabi', '100', '0', '0', '3');
   const gId = await idOf('gabi');
@@ -505,7 +505,7 @@ function seedCred(pw) {
   await G.waitForFunction(d => document.querySelector(`.day[data-d="${d}"] .face`).classList.contains('over'), T9);
   await E.waitForFunction(d => document.querySelector(`.day[data-d="${d}"] .face`).classList.contains('over'), T9);
   ok(true, 'o MP com P acima da meta fica vermelho/amarelo para ele e para quem está no P');
-  await G.screenshot({ path: '/home/claude/test/n3-mp.png', clip: { x: 0, y: 60, width: 1280, height: 300 } });
+  await G.screenshot({ path: '/tmp/escala-shots/n3-mp.png', clip: { x: 0, y: 60, width: 1280, height: 300 } });
 
 
   /* ================= NECESSIDADES (NEC), COMENTÁRIO E ALERTA DE ENVIO ================= */
@@ -669,11 +669,11 @@ function seedCred(pw) {
   ok(al.h.includes('não enviada') && al.items.length === 1 && al.items[0].includes('h') && al.items[0].includes('operacional'), 'alerta grande de "Escala não enviada" mostra as horas que faltam: ' + JSON.stringify(al.items));
   ok(al.size >= 40 && al.color === RED && al.head === RED, 'números enormes em vermelho com cabeçalho vermelho (' + al.size + 'px)');
   ok(al.wt.includes('Faltam') && al.wt.includes('não foi enviada'), 'e o texto completo continua no alerta');
-  await N.screenshot({ path: '/home/claude/test/n4-alerta.png' });
+  await N.screenshot({ path: '/tmp/escala-shots/n4-alerta.png' });
   await N.click('#warnok'); await N.waitForSelector('.dlg', { state: 'detached' });
   ok(await N.locator('#stat-op.alert').count() === 1 && (await N.locator('#stat-op .h').innerText()).includes('FALTAM'), 'depois do alerta o painel de horas fica em vermelho pedindo as horas');
   ok((await N.locator('#sendwarn').innerText()).includes('Faltam') && await N.locator('#sendwarn').evaluate(e => getComputedStyle(e).color === 'rgb(211, 32, 47)'), 'e o aviso vermelho fica ao lado do botão Enviar');
-  await N.screenshot({ path: '/home/claude/test/n4-nec.png', clip: { x: 0, y: 0, width: 1280, height: 820 } });
+  await N.screenshot({ path: '/tmp/escala-shots/n4-nec.png', clip: { x: 0, y: 0, width: 1280, height: 820 } });
   ok(!(await dump(admin))[`subs/${nId}_2027-02`]?.status?.includes('sent'), 'nada foi enviado');
 
   /* alerta com horas e fim de semana juntos */
@@ -711,7 +711,7 @@ function seedCred(pw) {
   ok(sb2.status === 'open' && sb2.note.endsWith('Obrigado!'), 'editar depois de reabrir mantém o status "open" e atualiza o comentário');
   await O.click('#btn-send'); await O.waitForSelector('#btn-mod');
   ok((await dump(admin))[`subs/${oId}_2027-02`].note.endsWith('Obrigado!'), 'e reenviar guarda o texto novo');
-  await O.screenshot({ path: '/home/claude/test/n4-enviado.png' });
+  await O.screenshot({ path: '/tmp/escala-shots/n4-enviado.png' });
 
 
   /* ================= F: PEDIDO DE FOLGA (máx. 5 por mês) ================= */
@@ -795,7 +795,7 @@ function seedCred(pw) {
   await admin.click('role=tab[name="Escalas enviadas"]');
   await admin.waitForSelector('.subs tr[data-uid="' + qId + '"]');
   ok((await admin.locator('.subs tr[data-uid="' + qId + '"] td.folgas').innerText()).includes('/5'), 'em "Escalas enviadas" aparece a coluna Folgas (F): ' + await admin.locator('.subs tr[data-uid="' + qId + '"] td.folgas').innerText());
-  await Q.screenshot({ path: '/home/claude/test/n5-folga.png', clip: { x: 0, y: 0, width: 1280, height: 420 } });
+  await Q.screenshot({ path: '/tmp/escala-shots/n5-folga.png', clip: { x: 0, y: 0, width: 1280, height: 420 } });
   /* envio com F e travas */
   const R = await newUser('Rita Lima', 'rita', '8', '0', '0', '0');
   const rId = await idOf('rita');
@@ -1005,7 +1005,7 @@ function seedCred(pw) {
   await admin.locator('.person:has-text("Zeca Melo") button:has-text("Remover")').click();
   await dlgOf(admin, 'Remover Zeca'); await admin.click('.dlg button:has-text("Remover")');
   ok(await poll(async () => { const d = await dump(admin); return !d[`users/${zId}`] && !d[`svc/${mday(14)}_${zId}`] && !d[`leave/${zId}_2027-03`]; }), 'remover a pessoa apaga também o SVC e o afastamento dela');
-  await V.screenshot({ path: '/home/claude/test/n6-svc.png', clip: { x: 0, y: 0, width: 1280, height: 520 } });
+  await V.screenshot({ path: '/tmp/escala-shots/n6-svc.png', clip: { x: 0, y: 0, width: 1280, height: 520 } });
 
   /* enviar faltando até 7,5 h; dias de final de semana precisam estar completos */
   const H = await newUser('Hugo Reis', 'hugo', '20', '0', '0', '0');
@@ -1266,11 +1266,11 @@ function seedCred(pw) {
 
   /* ---- capturas ---- */
   await B.reload({ waitUntil: 'domcontentloaded' }); await B.waitForSelector('#strip'); await B.waitForTimeout(400);
-  await B.screenshot({ path: '/home/claude/test/n-desktop.png' });
+  await B.screenshot({ path: '/tmp/escala-shots/n-desktop.png' });
   await admin.click('role=tab[name="Escala do mês"]').catch(() => {});
-  await admin.screenshot({ path: '/home/claude/test/n-admin.png' });
+  await admin.screenshot({ path: '/tmp/escala-shots/n-admin.png' });
   await B.setViewportSize({ width: 390, height: 780 }); await B.waitForTimeout(300);
-  await B.screenshot({ path: '/home/claude/test/n-mobile.png' });
+  await B.screenshot({ path: '/tmp/escala-shots/n-mobile.png' });
   ok(await B.evaluate(() => { const w = document.querySelector('.strip-wrap'); return w.scrollWidth > w.clientWidth; }), 'no celular a linha rola para o lado');
   await browser.close();
   console.log(`\nresultado: ${passes} PASS, ${fails} FAIL`);

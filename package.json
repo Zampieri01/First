@@ -5,7 +5,7 @@
   "description": "Escala mensal de turnos em tempo real, com painel de administrador, exportação para Excel e alertas por e-mail.",
   "scripts": {
     "serve": "python3 -m http.server 8765",
-    "test": "node tests/alertas.js && node tests/escala-geral.js && node tests/meta-por-dia.js && node tests/regressao-completa.js",
+    "test": "node tests/alertas.js && node tests/contatos.js && node tests/escala-geral.js && node tests/meta-por-dia.js && node tests/regressao-completa.js",
     "seed": "node tools/make-seed.js",
     "build:demo": "node tools/build-demo.js"
   },

@@ -35,7 +35,7 @@ async function open(browser, user, size) {
 
   // 2) administrador: escala geral e botão de alertas
   p = await open(browser, 'admin', { width: 1440, height: 900 });
-  await p.screenshot({ path: path.join(OUT, 'admin-alertas.png'), clip: { x: 0, y: 0, width: 1440, height: 330 } });
+  await p.screenshot({ path: path.join(OUT, 'admin-alertas.png'), clip: { x: 0, y: 0, width: 1440, height: 345 } });
   await p.getByRole('tab', { name: 'Escala geral' }).click();
   await p.waitForTimeout(1500);
   await p.screenshot({ path: path.join(OUT, 'admin-escala-geral.png') });

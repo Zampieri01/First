@@ -292,6 +292,20 @@ table.subs{border-collapse:collapse;width:100%}
 .alertwrap{flex:1 1 100%;display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;border-top:1px solid var(--line);padding-top:10px;margin-top:2px}
 .alertwrap .ahint{font-size:13.5px;color:var(--muted)}
 .alertwrap .ahint.has{color:#d3202f;font-weight:700}
+.confbox{flex:1 1 100%;margin-top:2px}
+.confhead{font-size:13.5px;color:var(--muted)}
+.confhead.has{color:var(--ink);font-weight:700}
+.confnote{font-size:12.5px;color:var(--muted);margin-top:2px}
+.conflist{list-style:none;margin:6px 0 0;padding:0;max-height:220px;overflow:auto;display:grid;gap:4px}
+.conf{font-size:13.5px;border-left:3px solid var(--line);background:var(--weekend);padding:4px 8px;border-radius:4px;display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 6px}
+.conf .who{color:var(--muted)}
+.conf .chip{font-size:12px;border:1px solid var(--line);border-radius:999px;padding:0 8px;margin-left:auto;background:var(--surface);color:var(--muted)}
+.conf.st-pend{border-left-color:var(--bad)}.conf.st-pend .chip{color:var(--bad);border-color:var(--bad);font-weight:700}
+.conf.st-done{border-left-color:var(--ok)}.conf.st-done .chip{color:var(--ok);border-color:var(--ok)}
+.conf .nomail{flex:1 1 100%;font-size:12.5px;color:var(--warn)}
+.conf.st-nomail{border-left-color:var(--warn)}.conf.st-nomail .chip{color:var(--warn);border-color:var(--warn)}
+.confirm-list{margin:8px 0 0;padding-left:18px;max-height:200px;overflow:auto;font-size:14px}
+.person .mail{font-size:13px;color:var(--muted)}
 .btn.alert-red{background:#d3202f;border-color:#d3202f;color:#fff;font-weight:700;animation:alertpulse 1.7s ease-in-out infinite}
 .btn.alert-red:hover{filter:brightness(1.1)}
 .btn.alert-gray{background:var(--weekend);border-color:var(--line);color:var(--muted);opacity:1;cursor:default}
@@ -467,7 +481,8 @@ const S = {
   subs: new Map(), mySub: null, subToken: 0, unsubSub: null, unsubSubs: null,
   draft: null, draftDirty: false, loginFails: 0,
   sendTried: false, noteDirty: false, noteDraft: null, noteVer: 0,
-  alertSlots: new Map(), alertCfg: null, alertBusy: false, alertLocal: new Set(), unsubAlertSlots: null, unsubAlertCfg: null
+  alertSlots: new Map(), alertCfg: null, alertBusy: false, alertMsg: '', alertLocal: new Set(), unsubAlertSlots: null, unsubAlertCfg: null,
+  contacts: new Map(), unsubContacts: null
 };
 const shifts = () => S.cfg.shifts || [];
 const shiftById = id => shifts().find(s => s.id === id);
@@ -1093,6 +1108,12 @@ function subscribePw() {
     const mp = new Map(); snap.docs.forEach(d => mp.set(d.id, d.data())); S.alertSlots = mp; renderAlertBtn();
   }, handleErr);
   S.unsubAlertCfg = S.db.doc(ALERT_DOC).onSnapshot(snap => { S.alertCfg = snap.exists ? snap.data() : null; renderAlertBtn(); }, () => {});
+  /* e-mails das pessoas: coleção que só o administrador lê (nunca no cadastro público) */
+  S.unsubContacts = S.db.collection('contacts').onSnapshot(snap => {
+    const mp = new Map(); snap.docs.forEach(d => { const e = (d.data() || {}).email; if (typeof e === 'string' && e) mp.set(d.id, e); }); S.contacts = mp;
+    if (S.view === 'admin' && S.adminTab === 'pessoas') renderPeopleList();
+    renderAlertBtn();
+  }, () => {});
   S.unsubPw = S.db.collection('pw').onSnapshot(snap => {
     const mp = new Map(); snap.docs.forEach(d => mp.set(d.id, d.data())); S.pwDocs = mp;
     if (S.view === 'admin' && S.adminTab === 'pessoas') renderPeopleList();
@@ -1103,6 +1124,7 @@ function unsubscribePw() {
   if (S.unsubSubs) { S.unsubSubs(); S.unsubSubs = null; } S.subs = new Map();
   if (S.unsubAlertSlots) { S.unsubAlertSlots(); S.unsubAlertSlots = null; } S.alertSlots = new Map();
   if (S.unsubAlertCfg) { S.unsubAlertCfg(); S.unsubAlertCfg = null; } S.alertCfg = null;
+  if (S.unsubContacts) { S.unsubContacts(); S.unsubContacts = null; } S.contacts = new Map();
 }
 
 /* ---------- sessão ---------- */
@@ -1608,9 +1630,19 @@ const ALERT_DOC = 'alerts/main';
 const alertKey = (uid, date, sid) => uid + '|' + date + '|' + sid;
 const alertDay = date => { const [y, m, d] = date.split('-').map(Number); return `${DOW[new Date(y, m - 1, d).getDay()]} ${pad(d)}/${pad(m)}`; };
 const cleanName = t => String(t || '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 80) || 'Sem nome';
-/* pendente = quem passou da meta no turno (os últimos a marcar), já enviou a escala do mês e ainda não foi avisado; dias que já passaram não contam */
-function alertPending() {
-  const out = [], sent = (S.alertCfg && S.alertCfg.sent) || {}, today = todayStr();
+const plural = (n, um, varios) => n === 1 ? um : varios;
+/* e-mail da pessoa: sem espaços nem caracteres que quebram o cabeçalho; em branco é permitido */
+const mailOk = v => v.length <= 120 && /^[^\s@,;<>"'()\[\]\\]{1,64}@[^\s@,;<>"'()\[\]\\]{1,100}\.[^\s@,;<>"'()\[\]\\.]{2,24}$/.test(v);
+function parseMail(v) {
+  const t = String(v || '').trim().toLowerCase();
+  if (!t) return { m: '' };
+  return mailOk(t) ? { m: t } : { err: 'O e-mail parece inválido. Confira (exemplo: nome@dominio.com) ou deixe em branco.' };
+}
+const shiftSpan = sh => sh.start && sh.end ? `${sh.start} às ${sh.end}` : '';
+/* turnos de hoje em diante com mais gente do que a meta; os últimos a marcar (por ts) ficam acima da meta.
+   "trig" = alguém acima da meta já enviou a escala do mês (só então o turno entra nos avisos) */
+function overSlots() {
+  const out = [], today = todayStr();
   for (const d of S.alertSlots.values()) {
     if (!d || !d.date || d.date < today || !d.members) continue;
     const sh = shiftById(d.shiftId); if (!sh) continue;
@@ -1619,24 +1651,76 @@ function alertPending() {
     const quota = over ? d.quota : base;
     const ms = Object.entries(d.members).sort((a, b) => ((a[1] || {}).ts || 0) - ((b[1] || {}).ts || 0) || (a[0] < b[0] ? -1 : 1));
     if (ms.length <= quota) continue;
-    for (const [uid, m] of ms.slice(Math.max(0, quota))) {
-      const sub = S.subs.get(uid + '_' + d.date.slice(0, 7));
-      if (!sub || sub.status !== 'sent') continue;
-      const key = alertKey(uid, d.date, d.shiftId);
-      if (sent[key] || S.alertLocal.has(key)) continue;
-      out.push({ key, uid, name: cleanName((m && m.name) || (S.users.get(uid) || {}).name), date: d.date, sid: d.shiftId, shift: sh.name, n: ms.length, quota });
-    }
+    const people = ms.map(([uid, m], i) => ({ uid, name: cleanName((m && m.name) || (S.users.get(uid) || {}).name), excess: i >= Math.max(0, quota), sent: ((S.subs.get(uid + '_' + d.date.slice(0, 7)) || {}).status) === 'sent' }));
+    out.push({ date: d.date, sid: d.shiftId, sh, quota, n: ms.length, people, trig: people.some(p => p.excess && p.sent), pending: 0, noMail: [] });
   }
-  return out.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR') || a.date.localeCompare(b.date) || a.shift.localeCompare(b.shift));
+  const ord = new Map(shifts().map((x, i) => [x.id, i]));
+  return out.sort((a, b) => a.date.localeCompare(b.date) || (ord.has(a.sid) ? ord.get(a.sid) : 99) - (ord.has(b.sid) ? ord.get(b.sid) : 99));
 }
-function alertMail(items) {
+/* o que falta avisar.
+   admin = quem passou da meta e já enviou a escala (resumo para o administrador, por pessoa/turno, uma vez só);
+   people = TODAS as pessoas do turno cheio que têm e-mail e ainda não foram avisadas daquele turno (uma vez só por pessoa e turno);
+   noMail = pessoas do turno cheio sem e-mail cadastrado. Dias que já passaram não contam. */
+function alertPlan() {
+  const cfg = S.alertCfg || {}, sent = cfg.sent || {}, notified = cfg.notified || {};
+  const slots = overSlots(), admin = [], people = [], noMail = new Map(), pend = new Set();
+  for (const s of slots) {
+    if (!s.trig) continue;
+    for (const p of s.people) {
+      const key = alertKey(p.uid, s.date, s.sid), it = { key, uid: p.uid, name: p.name, date: s.date, sid: s.sid, shift: s.sh.name, span: shiftSpan(s.sh), n: s.n, quota: s.quota };
+      if (p.excess && p.sent && !sent[key] && !S.alertLocal.has('a:' + key)) { admin.push(it); s.pending++; }
+      if (notified[key] || S.alertLocal.has('n:' + key)) continue;
+      const email = S.contacts.get(p.uid);
+      if (!email) { if (S.contacts.size) { s.noMail.push(p.name); noMail.set(p.uid, p.name); } continue; } /* ninguém cadastrado = recurso ainda não usado: não lista todo mundo */
+      people.push({ ...it, email }); s.pending++;
+    }
+    if (s.pending) pend.add(s.date + '|' + s.sid);
+  }
+  const byName = (a, b) => a.name.localeCompare(b.name, 'pt-BR') || a.date.localeCompare(b.date) || a.shift.localeCompare(b.shift);
+  admin.sort(byName); people.sort(byName);
+  return { slots, admin, people, noMail: [...noMail.values()].sort((a, b) => a.localeCompare(b, 'pt-BR')), shiftsPending: pend.size };
+}
+function groupByPerson(items) {
   const by = new Map();
-  for (const it of items) { if (!by.has(it.uid)) by.set(it.uid, { name: it.name, list: [] }); by.get(it.uid).list.push(it); }
-  const lines = ['Alerta da Escala operacional', '', 'Estas pessoas enviaram a escala com turno acima da meta (quantidade necessária):', ''];
-  for (const p of by.values()) { lines.push(p.name); for (const it of p.list) lines.push(`  - ${alertDay(it.date)} · ${it.shift} (${it.n} marcados, meta ${it.quota})`); lines.push(''); }
-  const nt = items.length, np = by.size;
-  lines.push(`Total: ${nt} ${nt === 1 ? 'turno' : 'turnos'} de ${np} ${np === 1 ? 'pessoa' : 'pessoas'}.`, '', 'Enviado pelo botão "Enviar alertas" do painel do administrador.');
-  return { subject: `Escala operacional: ${nt} ${nt === 1 ? 'turno acima da meta' : 'turnos acima da meta'}`, text: lines.join('\n') };
+  for (const it of items) { if (!by.has(it.uid)) by.set(it.uid, { uid: it.uid, name: it.name, email: it.email, items: [] }); by.get(it.uid).items.push(it); }
+  return [...by.values()];
+}
+const countShifts = items => new Set(items.map(i => i.date + '|' + i.sid)).size;
+/* e-mail para a pessoa que está num turno cheio (uma mensagem por pessoa, com todos os turnos cheios dela) */
+function personMail(name, items, link) {
+  const one = items.length === 1, first = cleanName(name).split(' ')[0];
+  const lines = [`Olá, ${first}.`, '', 'Este é um aviso automático da Escala operacional.', '',
+    one ? 'O turno abaixo, em que você está marcado(a), está cheio (passou da meta de pessoas):' : 'Os turnos abaixo, em que você está marcado(a), estão cheios (passaram da meta de pessoas):', ''];
+  for (const it of items) lines.push(`  - ${alertDay(it.date)} · ${it.shift}${it.span ? ` (${it.span})` : ''}: ${it.n} ${plural(it.n, 'pessoa marcada', 'pessoas marcadas')}, meta ${it.quota}`);
+  lines.push('', 'Abra a escala para conferir e, se precisar, ajustar o seu turno.');
+  if (link) lines.push(link);
+  lines.push('', 'Você recebe este aviso uma única vez por turno. Não responda este e-mail: esta caixa não é lida.');
+  return { subject: one ? `Escala operacional: turno cheio (${alertDay(items[0].date)} · ${items[0].shift})` : `Escala operacional: ${items.length} turnos seus estão cheios`, text: lines.join('\n') };
+}
+/* resumo para o administrador: quem passou da meta, quem foi avisado, quem falhou e quem está sem e-mail */
+function alertMail({ admin, notified, failed, noMail }) {
+  const lines = ['Alerta da Escala operacional', ''];
+  if (admin.length) {
+    const by = new Map();
+    for (const it of admin) { if (!by.has(it.uid)) by.set(it.uid, { name: it.name, list: [] }); by.get(it.uid).list.push(it); }
+    lines.push('Estas pessoas enviaram a escala com turno acima da meta (quantidade necessária):', '');
+    for (const p of by.values()) { lines.push(p.name); for (const it of p.list) lines.push(`  - ${alertDay(it.date)} · ${it.shift} (${it.n} marcados, meta ${it.quota})`); lines.push(''); }
+    const nt = admin.length, np = by.size;
+    lines.push(`Total: ${nt} ${plural(nt, 'turno', 'turnos')} de ${np} ${plural(np, 'pessoa', 'pessoas')}.`, '');
+  }
+  if (notified.length) {
+    const sl = new Map();
+    for (const it of notified) { const k = it.date + '|' + it.sid; if (!sl.has(k)) sl.set(k, { it, names: [] }); sl.get(k).names.push(it.name); }
+    const np = new Set(notified.map(i => i.uid)).size;
+    lines.push(`Aviso por e-mail enviado para ${np} ${plural(np, 'pessoa', 'pessoas')} dos turnos cheios:`);
+    for (const { it, names } of sl.values()) lines.push(`  - ${alertDay(it.date)} · ${it.shift}: ${names.join(', ')}`);
+    lines.push('');
+  }
+  if (failed.length) { lines.push('Não consegui enviar para: ' + failed.map(f => `${f.name} (${f.why})`).join('; '), ''); }
+  if (noMail.length) { lines.push('Sem e-mail cadastrado (não foram avisadas): ' + noMail.join(', '), ''); }
+  lines.push('Enviado pelo botão "Enviar alertas" do painel do administrador.');
+  const ns = countShifts([...admin, ...notified]);
+  return { subject: admin.length ? `Escala operacional: ${ns} ${plural(ns, 'turno acima da meta', 'turnos acima da meta')}` : `Escala operacional: avisos enviados (${ns} ${plural(ns, 'turno cheio', 'turnos cheios')})`, text: lines.join('\n') };
 }
 /* envia pelo AgentMail com a conta do próprio administrador (capacidade mcp) */
 async function mailSend(to, from, subject, text) {
@@ -1648,46 +1732,106 @@ async function mailSend(to, from, subject, text) {
   if (r && r.isError) throw Object.assign(new Error('o AgentMail recusou o envio'), { code: 'tool_error' });
   return r;
 }
+/* lista de turnos acima da meta, logo abaixo do botão: quantos, em quais dias e se já foram avisados */
+function renderConflicts(box, plan) {
+  box.textContent = '';
+  const list = plan.slots, days = new Set(list.map(s => s.date)).size;
+  box.append(el('div', { class: 'confhead' + (list.length ? ' has' : ''), id: 'confsum', text: list.length ? `${list.length} ${plural(list.length, 'turno acima da meta', 'turnos acima da meta')} em ${days} ${plural(days, 'dia', 'dias')}` : 'Nenhum turno acima da meta nos próximos dias.' }));
+  if (!list.length) return;
+  if (!S.contacts.size) box.append(el('div', { class: 'confnote', id: 'confnote', text: 'Nenhum e-mail de pessoa cadastrado ainda: só o resumo para você é enviado. Cadastre os e-mails em Pessoas para avisar quem está no turno.' }));
+  const ul = el('ul', { class: 'conflist', id: 'conflist' });
+  for (const s of list) {
+    const ex = s.people.filter(p => p.excess).map(p => p.name);
+    const st = !s.trig ? 'wait' : s.pending ? 'pend' : s.noMail.length ? 'nomail' : 'done';
+    const label = st === 'wait' ? 'esperando a pessoa enviar a escala' : st === 'pend' ? 'aviso pendente' : st === 'nomail' ? 'faltam e-mails' : 'avisado';
+    ul.append(el('li', { class: 'conf st-' + st, 'data-date': s.date, 'data-sid': s.sid, 'data-st': st },
+      el('b', { text: `${alertDay(s.date)} · ${s.sh.name}` }),
+      el('span', { text: ` ${s.n} marcados, meta ${s.quota}` }),
+      el('span', { class: 'who', text: ` · acima da meta: ${ex.join(', ')}` }),
+      el('span', { class: 'chip', text: label }),
+      s.noMail.length ? el('span', { class: 'nomail', text: `sem e-mail cadastrado: ${s.noMail.join(', ')}` }) : null));
+  }
+  box.append(ul);
+}
 function renderAlertBtn() {
   const wrap = $('#alertwrap'); if (!wrap || !S.isAdmin) return;
-  const items = alertPending(), n = items.length, people = new Set(items.map(i => i.uid)).size, busy = S.alertBusy;
-  let b = $('#alertbtn'), h = $('#alerthint');
+  const plan = alertPlan(), n = plan.shiftsPending, busy = S.alertBusy, rec = new Set(plan.people.map(i => i.uid)).size;
+  let b = $('#alertbtn'), h = $('#alerthint'), box = $('#confbox');
   if (!b) {
-    b = el('button', { id: 'alertbtn', type: 'button', onclick: sendAlerts }); h = el('span', { id: 'alerthint', class: 'ahint', role: 'status' });
-    wrap.append(b, h);
+    b = el('button', { id: 'alertbtn', type: 'button', onclick: sendAlerts }); h = el('span', { id: 'alerthint', class: 'ahint', role: 'status' }); box = el('div', { id: 'confbox', class: 'confbox' });
+    wrap.append(b, h, box);
   }
   b.className = 'btn ' + (n && !busy ? 'alert-red' : 'alert-gray');
   b.disabled = !n || busy;
-  b.dataset.n = String(n);
-  b.textContent = busy ? 'Enviando…' : n ? `Enviar alertas (${n})` : 'Enviar alertas';
+  b.dataset.n = String(n); b.dataset.mails = String(rec);
+  b.textContent = busy ? (S.alertMsg || 'Enviando…') : n ? `Enviar alertas (${n})` : 'Enviar alertas';
   const cfg = S.alertCfg || {}, last = cfg.lastSentAt ? new Date(cfg.lastSentAt).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
   h.className = 'ahint' + (n ? ' has' : '');
-  h.textContent = n ? `${n} ${n === 1 ? 'turno acima da meta' : 'turnos acima da meta'} (${people} ${people === 1 ? 'pessoa' : 'pessoas'}) esperando aviso.` : 'Nenhum alerta pendente.' + (last ? ` Último envio: ${last}.` : '');
-  b.title = n ? `Envia um e-mail${cfg.to ? ' para ' + cfg.to : ''} com os turnos acima da meta de quem já enviou a escala.` : 'Quando alguém enviar a escala com turno acima da meta, o botão fica vermelho.';
+  const what = [rec ? `${rec} ${plural(rec, 'e-mail para a pessoa do turno', 'e-mails para as pessoas dos turnos')}` : '', '1 resumo para você'].filter(Boolean).join(' + ');
+  h.textContent = n ? `${n} ${plural(n, 'turno acima da meta', 'turnos acima da meta')} esperando aviso (${what}).` : 'Nenhum alerta pendente.' + (last ? ` Último envio: ${last}.` : '');
+  b.title = n ? `Envia ${what}${cfg.to ? ' (resumo para ' + cfg.to + ')' : ''}. Quem já foi avisado de um turno não recebe de novo.` : 'Quando alguém enviar a escala com turno acima da meta, o botão fica vermelho.';
+  renderConflicts(box, plan);
+}
+/* grava no banco quem já foi avisado (releitura na hora: o envio das 8h também grava nesse documento) */
+async function writeAlertMarks({ notified, admin, by }) {
+  const snap = await S.db.doc(ALERT_DOC).get(), cur = snap.exists ? snap.data() : (S.alertCfg || {}), now = Date.now(), today = todayStr();
+  const keep = o => { const r = {}; for (const [k, v] of Object.entries(o || {})) if ((k.split('|')[1] || '') >= today) r[k] = v; return r; };
+  const sent = keep(cur.sent), nt = keep(cur.notified);
+  admin.forEach(i => { sent[i.key] = now; }); notified.forEach(i => { nt[i.key] = now; });
+  await S.db.doc(ALERT_DOC).set({ ...cur, sent, notified: nt, lastSentAt: now, lastSentCount: countShifts([...admin, ...notified]), lastSentPeople: new Set(notified.map(i => i.uid)).size, lastSentBy: by });
 }
 async function sendAlerts() {
   if (S.alertBusy) return;
-  const items = alertPending();
-  if (!items.length) { toast('Nenhum alerta pendente.'); return; }
+  /* confere o banco na hora: se a tarefa das 8h (ou outra aba) já avisou, não repete */
+  try { const snap = await S.db.doc(ALERT_DOC).get(); S.alertCfg = snap.exists ? snap.data() : null; } catch { /* segue com o que está na tela */ }
+  const plan = alertPlan();
+  if (!plan.shiftsPending) { renderAlertBtn(); toast('Nenhum alerta pendente.'); return; }
   const cfg = S.alertCfg || {};
   if (!cfg.to || !cfg.from) { await warnBox({ title: 'Faltam os endereços de e-mail', text: 'O destinatário e a caixa de envio dos alertas ainda não estão cadastrados no banco. Peça ao Claude para cadastrar.' }); return; }
-  S.alertBusy = true; renderAlertBtn();
-  let mailed = false;
+  const groups = groupByPerson(plan.people);
+  if (groups.length) {
+    const ul = el('ul', { class: 'confirm-list' });
+    groups.slice(0, 12).forEach(g => ul.append(el('li', { text: `${g.name}: ${g.items.map(i => alertDay(i.date) + ' ' + i.shift).join(', ')}` })));
+    if (groups.length > 12) ul.append(el('li', { text: `e mais ${groups.length - 12}…` }));
+    const yes = await ask({ title: `Enviar aviso para ${groups.length} ${plural(groups.length, 'pessoa', 'pessoas')}?`, text: `Cada pessoa abaixo recebe um e-mail dizendo que o turno dela está cheio, e você recebe um resumo em ${cfg.to}. Quem já foi avisado de um turno não recebe de novo.`, body: ul, ok: 'Enviar e-mails' });
+    if (!yes) return;
+  }
+  S.alertBusy = true; S.alertMsg = 'Enviando…'; renderAlertBtn();
+  const notified = [], failed = []; let adminItems = [], adminOk = false, firstErr = null, saved = true;
   try {
-    const m = alertMail(items);
-    await mailSend(cfg.to, cfg.from, m.subject, m.text);
-    mailed = true; items.forEach(i => S.alertLocal.add(i.key));
-    const snap = await S.db.doc(ALERT_DOC).get(), cur = snap.exists ? snap.data() : cfg, now = Date.now(), today = todayStr();
-    const sent = {};
-    for (const [k, v] of Object.entries(cur.sent || {})) if ((k.split('|')[1] || '') >= today) sent[k] = v;
-    items.forEach(i => { sent[i.key] = now; });
-    await S.db.doc(ALERT_DOC).set({ ...cur, sent, lastSentAt: now, lastSentCount: items.length, lastSentBy: 'botao' });
-    toast(`Alertas enviados para ${cfg.to}.`);
+    /* releitura logo antes de enviar: some o que outra aba ou a tarefa das 8h acabou de avisar */
+    const fresh = await S.db.doc(ALERT_DOC).get(), cur0 = fresh.exists ? fresh.data() : cfg;
+    const seenN = cur0.notified || {}, seenA = cur0.sent || {};
+    const todo = groupByPerson(plan.people.filter(i => !seenN[i.key]));
+    adminItems = plan.admin.filter(i => !seenA[i.key]);
+    let k = 0;
+    for (const g of todo) {
+      S.alertMsg = `Enviando ${++k} de ${todo.length}…`; renderAlertBtn();
+      const m = personMail(g.name, g.items, cur0.link || cfg.link);
+      try { await mailSend(g.email, cfg.from, m.subject, m.text); g.items.forEach(it => { notified.push(it); S.alertLocal.add('n:' + it.key); }); }
+      catch (e) { if (e && e.code === 'nomcp') throw e; failed.push({ name: g.name, why: cleanName((e && e.message) || (e && e.code) || 'erro').slice(0, 60), err: e }); firstErr = firstErr || e; }
+    }
+    if (adminItems.length || notified.length) {
+      S.alertMsg = 'Enviando resumo…'; renderAlertBtn();
+      const m = alertMail({ admin: adminItems, notified, failed, noMail: plan.noMail });
+      try { await mailSend(cfg.to, cfg.from, m.subject, m.text); adminOk = true; adminItems.forEach(i => S.alertLocal.add('a:' + i.key)); }
+      catch (e) { if (e && e.code === 'nomcp') throw e; firstErr = firstErr || e; }
+    }
+    if (notified.length || adminOk) {
+      try { await writeAlertMarks({ notified, admin: adminOk ? adminItems : [], by: 'botao' }); } catch { saved = false; }
+    }
+    const sentSomething = notified.length || adminOk;
+    if (!saved) await warnBox({ title: 'E-mail enviado, mas não foi marcado', text: 'Os e-mails saíram, porém não consegui gravar quem já foi avisado. Não clique de novo agora: avise o Claude para conferir, senão o aviso pode repetir às 8h.' });
+    else if (!sentSomething) await warnBox({ title: 'O e-mail não foi enviado', text: `Motivo: ${cleanName((firstErr && firstErr.message) || (firstErr && firstErr.code) || 'erro desconhecido').slice(0, 160)}. O botão continua vermelho; tente de novo ou peça ao Claude para enviar.` });
+    else if (failed.length) await warnBox({ title: 'Alguns e-mails não foram enviados', text: `Não consegui enviar para: ${failed.map(f => f.name).join(', ')}. Eles continuam pendentes (o botão segue vermelho); quem já recebeu não recebe de novo.` });
+    else if (!adminOk) await warnBox({ title: 'Avisos enviados, resumo não', text: `Os avisos para as pessoas saíram, mas o resumo para você não. ${cleanName((firstErr && firstErr.message) || 'erro').slice(0, 120)}. Ninguém recebe aviso em duplicado se você tentar de novo.` });
+    else toast(notified.length ? `Avisos enviados para ${new Set(notified.map(i => i.uid)).size} ${plural(new Set(notified.map(i => i.uid)).size, 'pessoa', 'pessoas')} e resumo para ${cfg.to}.` : `Alertas enviados para ${cfg.to}.`);
   } catch (e) {
-    if (mailed) await warnBox({ title: 'E-mail enviado, mas não foi marcado', text: 'O e-mail saiu, porém não consegui gravar que os alertas foram enviados. Não clique de novo agora: avise o Claude para conferir, senão o aviso pode repetir às 8h.' });
+    if (notified.length || adminOk) { try { await writeAlertMarks({ notified, admin: adminOk ? adminItems : [], by: 'botao' }); } catch { saved = false; } }
+    if (notified.length && !saved) await warnBox({ title: 'E-mail enviado, mas não foi marcado', text: 'Parte dos e-mails saiu, porém não consegui gravar quem já foi avisado. Não clique de novo agora: avise o Claude para conferir, senão o aviso pode repetir às 8h.' });
     else if (e && e.code === 'nomcp') await warnBox({ title: 'Não consegui usar o e-mail', text: 'Esta conta do Claude não liberou o AgentMail para a página. O envio das 8h continua valendo, ou peça ao Claude: "envia os alertas".' });
     else await warnBox({ title: 'O e-mail não foi enviado', text: `Motivo: ${cleanName((e && e.message) || (e && e.code) || 'erro desconhecido').slice(0, 160)}. O botão continua vermelho; tente de novo ou peça ao Claude para enviar.` });
-  } finally { S.alertBusy = false; renderAlertBtn(); }
+  } finally { S.alertBusy = false; S.alertMsg = ''; renderAlertBtn(); }
 }
 
 /* ---------- administração ---------- */
@@ -2119,6 +2263,7 @@ function renderPeople(root) {
   const ht = num('ph'), he = num('pe'), hc = num('pc'), wd = num('pw'), pd = num('pd');
   const rl = el('select', { id: 'pr' }, el('option', { value: 'op', text: 'Operador' }), el('option', { value: 'sup', text: 'Supervisor' }));
   const pn = num('pnum');
+  const pm = el('input', { id: 'pmail', type: 'text', inputmode: 'email', maxlength: '120', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
   const pre = el('div', { id: 'popre', class: 'help', style: 'margin:0 0 10px' });
   const upPre = () => {
     const t = numIn(ht.value), e = numIn(he.value || '0'), c = numIn(hc.value || '0');
@@ -2134,6 +2279,7 @@ function renderPeople(root) {
     el('div', { class: 'field' }, el('label', { for: 'pp', text: 'Senha padrão (mín. 4 caracteres)' }), pw),
     el('div', { class: 'field' }, el('label', { for: 'pr', text: 'Função' }), rl),
     el('div', { class: 'field' }, el('label', { for: 'pnum', text: 'Número (ordem na escala geral)' }), pn),
+    el('div', { class: 'field' }, el('label', { for: 'pmail', text: 'E-mail (para os avisos de turno cheio; opcional)' }), pm),
     el('div', { class: 'field g-op' }, el('label', { for: 'ph', text: 'Carga Horária Total (h)' }), ht),
     el('div', { class: 'field g-op' }, el('label', { for: 'pe', text: 'EAD (h)' }), he),
     el('div', { class: 'field g-op' }, el('label', { for: 'pc', text: 'Complementar (h)' }), hc),
@@ -2159,17 +2305,26 @@ function renderPeople(root) {
     if (g.err) { err.textContent = g.err; return; }
     const pnv = parseOrdem(pn.value);
     if (pnv.err) { err.textContent = pnv.err; return; }
+    const pmv = parseMail(pm.value);
+    if (pmv.err) { err.textContent = pmv.err; return; }
     add.disabled = true;
     try {
       const salt = newSalt(); const hash = await hashPw(senha, salt);
       const goals = sup ? { role: 'sup', sDays: g.days, wkDays: g.wk } : { role: 'op', hTotal: g.total, hEad: g.ead, hComp: g.comp, wkDays: g.wk };
-      await S.db.doc('users/' + rid('u_')).set({ name, login, salt, hash, createdAt: Date.now(), mustChange: true, pwv: 1, ...goals, ...(pnv.n != null ? { num: pnv.n } : {}) });
-      nm.value = ''; lg.value = ''; pw.value = ''; ht.value = ''; he.value = ''; hc.value = ''; wd.value = ''; pd.value = ''; pn.value = ''; rl.value = 'op'; syncRole(); toast(`${name} cadastrado(a) como ${sup ? 'supervisor(a)' : 'operador(a)'}. Login: ${login}. No primeiro acesso a senha padrão será trocada.`); nm.focus();
+      const newId = rid('u_');
+      await S.db.doc('users/' + newId).set({ name, login, salt, hash, createdAt: Date.now(), mustChange: true, pwv: 1, ...goals, ...(pnv.n != null ? { num: pnv.n } : {}) });
+      if (pmv.m) await saveContact(newId, pmv.m);
+      nm.value = ''; lg.value = ''; pw.value = ''; ht.value = ''; he.value = ''; hc.value = ''; wd.value = ''; pd.value = ''; pn.value = ''; pm.value = ''; rl.value = 'op'; syncRole(); toast(`${name} cadastrado(a) como ${sup ? 'supervisor(a)' : 'operador(a)'}. Login: ${login}. No primeiro acesso a senha padrão será trocada.`); nm.focus();
     } catch (x) { handleErr(x); } finally { add.disabled = false; }
   });
   panel.append(form, pre, err, el('div', { id: 'peoplelist' }));
   root.append(panel);
   renderPeopleList();
+}
+/* o e-mail fica em contacts/{id}, que só o administrador lê; o cadastro público (users) nunca tem e-mail */
+async function saveContact(id, mail) {
+  if (mail) await S.db.doc('contacts/' + id).set({ email: mail, updatedAt: Date.now() });
+  else if (S.contacts.has(id)) await S.db.doc('contacts/' + id).delete();
 }
 /* número que define a ordem da pessoa na escala geral (opcional, inteiro 0 ou mais) */
 function parseOrdem(v) {
@@ -2201,6 +2356,7 @@ function renderPeopleList() {
     const pw = S.pwDocs.get(id), pending = !!u.mustChange && !(pw && pw.v === (u.pwv || 1));
     box.append(el('div', { class: 'person' },
       el('span', { class: 'nm', text: u.name }), el('span', { class: 'lg', text: 'login: ' + u.login + (Number.isFinite(u.num) ? ' · nº ' + u.num : '') }),
+      el('span', { class: 'mail', text: S.contacts.get(id) ? '✉ ' + S.contacts.get(id) : 'sem e-mail' }),
       (() => { const g = userGoals(u); return el('span', { class: 'goals', text: !g ? (u.role === 'sup' ? 'Supervisor · sem dias trabalhados cadastrados' : 'sem carga horária cadastrada') : g.sup ? `Supervisor · Dias trabalhados ${g.days} · FDS ${g.wkDays} · mín. ${SUP_OP_MIN} h operacionais` : `Operador · Total ${fmtH(g.total)} h · EAD ${fmtH(g.ead)} h · Compl. ${fmtH(g.comp)} h · Operacional ${fmtH(g.oper)} h · FDS ${g.wkDays}` }); })(),
       el('button', { class: 'btn', type: 'button', text: 'Editar dados', onclick: () => editData(id, u) }),
       pending ? el('span', { class: 'tag', text: 'ainda não trocou a senha padrão' }) : null,
@@ -2210,20 +2366,21 @@ function renderPeopleList() {
 }
 async function editData(id, u, pre) {
   const g = userGoals(u), isSup = u.role === 'sup';
-  const v = pre || { num: Number.isFinite(u.num) ? String(u.num) : '', role: isSup ? 'sup' : 'op', total: g && !g.sup ? fmtH(g.total) : '', ead: g && !g.sup ? fmtH(g.ead) : '', comp: g && !g.sup ? fmtH(g.comp) : '', days: g && g.sup ? String(g.days) : '', wk: g ? String(g.wkDays) : '' };
+  const v = pre || { num: Number.isFinite(u.num) ? String(u.num) : '', role: isSup ? 'sup' : 'op', total: g && !g.sup ? fmtH(g.total) : '', ead: g && !g.sup ? fmtH(g.ead) : '', comp: g && !g.sup ? fmtH(g.comp) : '', days: g && g.sup ? String(g.days) : '', wk: g ? String(g.wkDays) : '', mail: S.contacts.get(id) || '' };
   const mk = (i, label, val, cls) => { const inp = el('input', { id: i, type: 'text', inputmode: 'decimal', autocomplete: 'off', value: val }); return [inp, el('div', { class: 'field ' + (cls || ''), id: 'f-' + i }, el('label', { for: i, text: label }), inp)]; };
   const ir = el('select', { id: 'ed-r' }, el('option', { value: 'op', text: 'Operador', selected: v.role !== 'sup' }), el('option', { value: 'sup', text: 'Supervisor', selected: v.role === 'sup' }));
   const [it, ft] = mk('ed-t', 'Carga Horária Total (h)', v.total, 'g-op'), [ie, fe] = mk('ed-e', 'EAD (h)', v.ead, 'g-op'), [ic, fc] = mk('ed-c', 'Complementar (h)', v.comp, 'g-op'), [id2, fd] = mk('ed-d', 'Dias trabalhados (turnos Ms e Ts)', v.days, 'g-sup'), [iw, fw] = mk('ed-w', 'Dias de Final de Semana', v.wk);
   const [inum, fnum] = mk('ed-n', 'Número (ordem na escala geral, em branco = sem número)', v.num || '');
-  const body = el('div', {}, el('div', { class: 'field' }, el('label', { for: 'ed-r', text: 'Função' }), ir), fnum, ft, fe, fc, fd, fw);
+  const [imail, fmail] = mk('ed-m', 'E-mail (para os avisos de turno cheio; em branco = sem e-mail)', v.mail || '');
+  const body = el('div', {}, el('div', { class: 'field' }, el('label', { for: 'ed-r', text: 'Função' }), ir), fnum, fmail, ft, fe, fc, fd, fw);
   const sync = () => { const sup = ir.value === 'sup'; body.querySelectorAll('.g-op').forEach(f => { f.style.display = sup ? 'none' : ''; }); body.querySelectorAll('.g-sup').forEach(f => { f.style.display = sup ? '' : 'none'; }); };
   ir.addEventListener('change', sync); sync();
   const ok = await ask({ title: `Dados de ${u.name}`, text: 'Operador: a Carga Horária Operacional é calculada (total − EAD − complementar). Supervisor: vê os turnos Ms e Ts, que contam por dias trabalhados, e marca no mínimo ' + SUP_OP_MIN + ' h de turnos operacionais (M, T, P, R...), podendo marcar mais.', body, ok: 'Salvar' });
   if (!ok) return;
-  const role = ir.value, got = { num: inum.value, role, total: it.value, ead: ie.value, comp: ic.value, days: id2.value, wk: iw.value };
+  const role = ir.value, got = { num: inum.value, mail: imail.value, role, total: it.value, ead: ie.value, comp: ic.value, days: id2.value, wk: iw.value };
   const p = role === 'sup' ? parseSupGoals(got) : parseGoals(got);
-  const nv = parseOrdem(got.num);
-  if (p.err || nv.err) { toast(p.err || nv.err); return editData(id, u, got); }
+  const nv = parseOrdem(got.num), mv = parseMail(got.mail);
+  if (p.err || nv.err || mv.err) { toast(p.err || nv.err || mv.err); return editData(id, u, got); }
   try {
     /* de supervisor para operador: sai dos turnos Ms e Ts de hoje em diante (operador não os vê) */
     if (isSup && role === 'op') {
@@ -2237,7 +2394,9 @@ async function editData(id, u, pre) {
     }
     const base = { ...u, role }; delete base.num; if (nv.n != null) base.num = nv.n;
     const next = role === 'sup' ? { ...base, sDays: p.days, wkDays: p.wk } : { ...base, hTotal: p.total, hEad: p.ead, hComp: p.comp, wkDays: p.wk };
-    await S.db.doc('users/' + id).set(next); toast(`Dados de ${u.name} salvos.`);
+    await S.db.doc('users/' + id).set(next);
+    await saveContact(id, mv.m);
+    toast(`Dados de ${u.name} salvos.`);
   } catch (x) { handleErr(x); }
 }
 async function resetPw(id, u) {
@@ -2265,6 +2424,7 @@ async function removePerson(id, u) {
     }
     await S.db.doc('users/' + id).delete();
     try { await S.db.doc('pw/' + id).delete(); } catch {}
+    try { await S.db.doc('contacts/' + id).delete(); } catch {}
     toast(`${u.name} removido(a).`);
   } catch (x) { handleErr(x); }
 }
