@@ -73,3 +73,7 @@ Os testes usam um simulador do banco do Claude ([`tests/mock.js`](tests/mock.js)
 - Em produção o app precisa do runtime de Artifacts do Claude (é ele que fornece o banco, a identidade de quem edita a página e o conector de e-mail). Fora dele, só a demonstração roda.
 - O login do administrador está em `ADMIN_LOGIN`, no começo do script; a senha fica no banco, como hash.
 - Dados e nomes da demonstração são fictícios. Nenhum dado real da equipe está neste repositório.
+
+## Licença
+
+[MIT](LICENSE) © 2026 Fernando Barbosa Zampieri

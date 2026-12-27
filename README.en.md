@@ -73,3 +73,7 @@ The tests use a simulator of the Claude database ([`tests/mock.js`](tests/mock.j
 - In production the app needs the Claude Artifacts runtime (it provides the database, the identity of whoever may edit the page and the email connector). Outside it, only the demo runs.
 - The administrator login name is `ADMIN_LOGIN`, at the top of the script; the password lives in the database as a hash.
 - All names and data in the demo are fictional. No real team data is in this repository.
+
+## License
+
+[MIT](LICENSE) © 2026 Fernando Barbosa Zampieri
