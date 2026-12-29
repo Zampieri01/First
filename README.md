@@ -28,7 +28,7 @@ Foi construído em uso real, por uma equipe de cerca de 25 pessoas marcando os t
 - Cadastro de pessoas (operador ou supervisor), afastamentos com cálculo proporcional das metas e serviços de 24 h (SVC).
 - **Escala geral**: grade tipo Excel só com as escalas enviadas, fim de semana em outra cor, letras vermelhas nas necessidades, supervisores primeiro e depois operadores, ordenados pelo número da pessoa. Exporta um `.xlsx` de verdade (montado à mão, sem biblioteca) ou copia as linhas para colar em outra planilha.
 - **Alertas de turno acima da meta**: o botão "Enviar alertas" fica vermelho quando alguém envia a escala passando da meta. Logo abaixo dele, uma lista mostra **quantos turnos estão em conflito e em quais dias** (com a situação de cada um: esperando envio, pendente, já avisado ou pessoas sem e-mail).
-- **Aviso por e-mail para quem está no turno cheio**: o cadastro de cada pessoa tem um campo de e-mail. Ao clicar no botão (ou quando a tarefa agendada das 8h roda), **todas as pessoas daquele turno** recebem um aviso de que ele está cheio, enviado pelo AgentMail; quem está em vários turnos cheios recebe um só e-mail. O sistema **registra quem já foi avisado**, por pessoa e por turno, então cliques repetidos, recarregar a página ou a tarefa diária não reenviam nada. O administrador recebe um resumo com quem foi avisado, quem falhou e quem está sem e-mail.
+- **Aviso por e-mail para quem está no turno cheio**: o cadastro de cada pessoa tem um campo de e-mail. Ao clicar no botão (ou quando a tarefa agendada das 8h roda), **as pessoas daquele turno** recebem um aviso de que ele está cheio, enviado pelo AgentMail; quem está em vários turnos cheios recebe um só e-mail. **Quem marcou o turno como necessidade (NEC) não recebe o aviso**: essas pessoas precisam muito do turno, então o e-mail vai só para quem não marcou NEC (se 3 das 7 pessoas de um turno de 6 marcaram NEC, saem 4 e-mails). O sistema **registra quem já foi avisado**, por pessoa e por turno, então cliques repetidos, recarregar a página ou a tarefa diária não reenviam nada. O administrador recebe um resumo com quem foi avisado, quem ficou de fora por ter marcado NEC, quem falhou e quem está sem e-mail.
 
 ![Escala geral do administrador](docs/admin-escala-geral.png)
 
@@ -41,7 +41,7 @@ Foi construído em uso real, por uma equipe de cerca de 25 pessoas marcando os t
 - **Reserva sem corrida**: duas pessoas pegando a última vaga ao mesmo tempo são resolvidas com uma trava curta (*lease*) por documento. Quem pega a trava relê o turno, confere a meta e só então grava; quem chega depois recebe "turno completo".
 - **Senhas** guardadas só como hash PBKDF2-SHA256 (120 000 voltas, sal aleatório); a senha nunca é salva nem aparece no código.
 - **E-mail** com a capacidade `mcp` (conector AgentMail da conta do administrador) e uma tarefa agendada que lê o banco e envia só quando há alerta. Os endereços das pessoas ficam em `contacts/{id}`, um documento que só o administrador consegue ler ou gravar, nunca na lista pública de usuários. A marcação de quem já foi avisado fica em `alerts/main`.
-- **Sem repetir aviso**: cada envio grava a chave `pessoa|dia|turno` antes de qualquer outra coisa; a próxima conferência ignora as chaves já gravadas. Se um e-mail falha, só aquela pessoa continua pendente.
+- **Sem repetir aviso**: cada envio grava a chave `pessoa|dia|turno` antes de qualquer outra coisa; a próxima conferência ignora as chaves já gravadas. Se um e-mail falha, só aquela pessoa continua pendente. A necessidade fica em cada membro do turno (`members.{id}.need`), e é ela que tira a pessoa da lista de e-mails.
 - **Planilha `.xlsx`** gerada no navegador: o ZIP e o XML do Office Open são escritos à mão.
 
 ## Estrutura do repositório
@@ -50,7 +50,7 @@ Foi construído em uso real, por uma equipe de cerca de 25 pessoas marcando os t
 |---|---|
 | [`app/`](app/index.html) | O sistema completo, como é publicado |
 | [`demo/`](demo/index.html) | A demonstração: o mesmo app + um "Claude de mentira" no navegador + dados fictícios |
-| [`tests/`](tests) | Testes de ponta a ponta com Playwright (cerca de 580 verificações) e o simulador do banco |
+| [`tests/`](tests) | Testes de ponta a ponta com Playwright (cerca de 600 verificações) e o simulador do banco |
 | [`tools/`](tools) | Geram a semente de dados fictícios e montam a demonstração |
 | [`docs/`](docs) | Capturas de tela |
 

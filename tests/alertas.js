@@ -83,6 +83,7 @@ const until = async (p, fn, arg, t = 8000) => { try { await p.waitForFunction(fn
   ok(t1.includes('Davi') && t1.includes(lab('2027-02-11') + ' · T (2 marcados, meta 1)'), 'texto traz Davi com T');
   ok(!t1.includes('Eva') && !t1.includes('Ana') && !t1.includes('Bia'), 'quem não passou da meta (ou não enviou) não aparece');
   ok(/Total: 2 turnos de 2 pessoas\./.test(t1), 'texto traz o total');
+  await until(admin, () => /Último envio: /.test((document.querySelector('#alerthint') || {}).textContent || '')); /* o texto do último envio chega junto com o documento gravado */
   st = await btnState(admin);
   ok(/alert-gray/.test(st.cls) && st.dis && st.txt === 'Enviar alertas', 'depois de enviar fica cinza, desabilitado e escrito "Enviar alertas": ' + JSON.stringify(st));
   ok(/Nenhum alerta pendente\. Último envio: /.test(st.hint), 'texto mostra que não há pendência e o último envio: ' + st.hint);

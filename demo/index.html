@@ -304,6 +304,7 @@ table.subs{border-collapse:collapse;width:100%}
 .conf.st-pend{border-left-color:var(--bad)}.conf.st-pend .chip{color:var(--bad);border-color:var(--bad);font-weight:700}
 .conf.st-done{border-left-color:var(--ok)}.conf.st-done .chip{color:var(--ok);border-color:var(--ok)}
 .conf .nomail{flex:1 1 100%;font-size:12.5px;color:var(--warn)}
+.conf .needy{flex:1 1 100%;font-size:12.5px;color:#8f1420}
 .conf.st-nomail{border-left-color:var(--warn)}.conf.st-nomail .chip{color:var(--warn);border-color:var(--warn)}
 .confirm-list{margin:8px 0 0;padding-left:18px;max-height:200px;overflow:auto;font-size:14px}
 .person .mail{font-size:13px;color:var(--muted)}
@@ -1764,34 +1765,38 @@ function overSlots() {
     const quota = over ? d.quota : base;
     const ms = Object.entries(d.members).sort((a, b) => ((a[1] || {}).ts || 0) - ((b[1] || {}).ts || 0) || (a[0] < b[0] ? -1 : 1));
     if (ms.length <= quota) continue;
-    const people = ms.map(([uid, m], i) => ({ uid, name: cleanName((m && m.name) || (S.users.get(uid) || {}).name), excess: i >= Math.max(0, quota), sent: ((S.subs.get(uid + '_' + d.date.slice(0, 7)) || {}).status) === 'sent' }));
-    out.push({ date: d.date, sid: d.shiftId, sh, quota, n: ms.length, people, trig: people.some(p => p.excess && p.sent), pending: 0, noMail: [] });
+    const people = ms.map(([uid, m], i) => ({ uid, name: cleanName((m && m.name) || (S.users.get(uid) || {}).name), excess: i >= Math.max(0, quota), need: !!(m && m.need), sent: ((S.subs.get(uid + '_' + d.date.slice(0, 7)) || {}).status) === 'sent' }));
+    out.push({ date: d.date, sid: d.shiftId, sh, quota, n: ms.length, people, trig: people.some(p => p.excess && p.sent), pending: 0, noMail: [], needy: [] });
   }
   const ord = new Map(shifts().map((x, i) => [x.id, i]));
   return out.sort((a, b) => a.date.localeCompare(b.date) || (ord.has(a.sid) ? ord.get(a.sid) : 99) - (ord.has(b.sid) ? ord.get(b.sid) : 99));
 }
 /* o que falta avisar.
    admin = quem passou da meta e já enviou a escala (resumo para o administrador, por pessoa/turno, uma vez só);
-   people = TODAS as pessoas do turno cheio que têm e-mail e ainda não foram avisadas daquele turno (uma vez só por pessoa e turno);
-   noMail = pessoas do turno cheio sem e-mail cadastrado. Dias que já passaram não contam. */
+   people = as pessoas do turno cheio que têm e-mail e ainda não foram avisadas daquele turno (uma vez só por pessoa e turno),
+            EXCETO quem marcou o turno como necessidade (NEC): essas pessoas precisam muito do turno e não recebem o aviso;
+   needy = quem ficou de fora por ter marcado necessidade (só dos turnos que têm aviso pendente, para constar no resumo);
+   noMail = pessoas do turno cheio sem e-mail cadastrado (sem contar quem marcou necessidade). Dias que já passaram não contam. */
 function alertPlan() {
   const cfg = S.alertCfg || {}, sent = cfg.sent || {}, notified = cfg.notified || {};
-  const slots = overSlots(), admin = [], people = [], noMail = new Map(), pend = new Set();
+  const slots = overSlots(), admin = [], people = [], needy = [], noMail = new Map(), pend = new Set();
   for (const s of slots) {
     if (!s.trig) continue;
     for (const p of s.people) {
       const key = alertKey(p.uid, s.date, s.sid), it = { key, uid: p.uid, name: p.name, date: s.date, sid: s.sid, shift: s.sh.name, span: shiftSpan(s.sh), n: s.n, quota: s.quota };
       if (p.excess && p.sent && !sent[key] && !S.alertLocal.has('a:' + key)) { admin.push(it); s.pending++; }
-      if (notified[key] || S.alertLocal.has('n:' + key)) continue;
+      const done = notified[key] || S.alertLocal.has('n:' + key);
+      if (p.need) { if (!done) s.needy.push(it); continue; } /* marcou necessidade: não recebe o aviso de turno cheio */
+      if (done) continue;
       const email = S.contacts.get(p.uid);
       if (!email) { if (S.contacts.size) { s.noMail.push(p.name); noMail.set(p.uid, p.name); } continue; } /* ninguém cadastrado = recurso ainda não usado: não lista todo mundo */
       people.push({ ...it, email }); s.pending++;
     }
-    if (s.pending) pend.add(s.date + '|' + s.sid);
+    if (s.pending) { pend.add(s.date + '|' + s.sid); needy.push(...s.needy); }
   }
   const byName = (a, b) => a.name.localeCompare(b.name, 'pt-BR') || a.date.localeCompare(b.date) || a.shift.localeCompare(b.shift);
-  admin.sort(byName); people.sort(byName);
-  return { slots, admin, people, noMail: [...noMail.values()].sort((a, b) => a.localeCompare(b, 'pt-BR')), shiftsPending: pend.size };
+  admin.sort(byName); people.sort(byName); needy.sort(byName);
+  return { slots, admin, people, needy, noMail: [...noMail.values()].sort((a, b) => a.localeCompare(b, 'pt-BR')), shiftsPending: pend.size };
 }
 function groupByPerson(items) {
   const by = new Map();
@@ -1811,7 +1816,7 @@ function personMail(name, items, link) {
   return { subject: one ? `Escala operacional: turno cheio (${alertDay(items[0].date)} · ${items[0].shift})` : `Escala operacional: ${items.length} turnos seus estão cheios`, text: lines.join('\n') };
 }
 /* resumo para o administrador: quem passou da meta, quem foi avisado, quem falhou e quem está sem e-mail */
-function alertMail({ admin, notified, failed, noMail }) {
+function alertMail({ admin, notified, failed, noMail, needy = [] }) {
   const lines = ['Alerta da Escala operacional', ''];
   if (admin.length) {
     const by = new Map();
@@ -1826,6 +1831,13 @@ function alertMail({ admin, notified, failed, noMail }) {
     for (const it of notified) { const k = it.date + '|' + it.sid; if (!sl.has(k)) sl.set(k, { it, names: [] }); sl.get(k).names.push(it.name); }
     const np = new Set(notified.map(i => i.uid)).size;
     lines.push(`Aviso por e-mail enviado para ${np} ${plural(np, 'pessoa', 'pessoas')} dos turnos cheios:`);
+    for (const { it, names } of sl.values()) lines.push(`  - ${alertDay(it.date)} · ${it.shift}: ${names.join(', ')}`);
+    lines.push('');
+  }
+  if (needy.length) {
+    const sl = new Map();
+    for (const it of needy) { const k = it.date + '|' + it.sid; if (!sl.has(k)) sl.set(k, { it, names: [] }); sl.get(k).names.push(it.name); }
+    lines.push('Marcaram o turno como necessidade (NEC) e por isso não receberam o aviso:');
     for (const { it, names } of sl.values()) lines.push(`  - ${alertDay(it.date)} · ${it.shift}: ${names.join(', ')}`);
     lines.push('');
   }
@@ -1862,7 +1874,8 @@ function renderConflicts(box, plan) {
       el('span', { text: ` ${s.n} marcados, meta ${s.quota}` }),
       el('span', { class: 'who', text: ` · acima da meta: ${ex.join(', ')}` }),
       el('span', { class: 'chip', text: label }),
-      s.noMail.length ? el('span', { class: 'nomail', text: `sem e-mail cadastrado: ${s.noMail.join(', ')}` }) : null));
+      s.noMail.length ? el('span', { class: 'nomail', text: `sem e-mail cadastrado: ${s.noMail.join(', ')}` }) : null,
+      s.people.some(p => p.need) ? el('span', { class: 'needy', text: `necessidade (NEC), não recebem aviso: ${s.people.filter(p => p.need).map(p => p.name).join(', ')}` }) : null));
   }
   box.append(ul);
 }
@@ -1882,7 +1895,7 @@ function renderAlertBtn() {
   h.className = 'ahint' + (n ? ' has' : '');
   const what = [rec ? `${rec} ${plural(rec, 'e-mail para a pessoa do turno', 'e-mails para as pessoas dos turnos')}` : '', '1 resumo para você'].filter(Boolean).join(' + ');
   h.textContent = n ? `${n} ${plural(n, 'turno acima da meta', 'turnos acima da meta')} esperando aviso (${what}).` : 'Nenhum alerta pendente.' + (last ? ` Último envio: ${last}.` : '');
-  b.title = n ? `Envia ${what}${cfg.to ? ' (resumo para ' + cfg.to + ')' : ''}. Quem já foi avisado de um turno não recebe de novo.` : 'Quando alguém enviar a escala com turno acima da meta, o botão fica vermelho.';
+  b.title = n ? `Envia ${what}${cfg.to ? ' (resumo para ' + cfg.to + ')' : ''}. Quem já foi avisado de um turno não recebe de novo, e quem marcou o turno como necessidade (NEC) não recebe aviso.` : 'Quando alguém enviar a escala com turno acima da meta, o botão fica vermelho.';
   renderConflicts(box, plan);
 }
 /* grava no banco quem já foi avisado (releitura na hora: o envio das 8h também grava nesse documento) */
@@ -1906,7 +1919,7 @@ async function sendAlerts() {
     const ul = el('ul', { class: 'confirm-list' });
     groups.slice(0, 12).forEach(g => ul.append(el('li', { text: `${g.name}: ${g.items.map(i => alertDay(i.date) + ' ' + i.shift).join(', ')}` })));
     if (groups.length > 12) ul.append(el('li', { text: `e mais ${groups.length - 12}…` }));
-    const yes = await ask({ title: `Enviar aviso para ${groups.length} ${plural(groups.length, 'pessoa', 'pessoas')}?`, text: `Cada pessoa abaixo recebe um e-mail dizendo que o turno dela está cheio, e você recebe um resumo em ${cfg.to}. Quem já foi avisado de um turno não recebe de novo.`, body: ul, ok: 'Enviar e-mails' });
+    const yes = await ask({ title: `Enviar aviso para ${groups.length} ${plural(groups.length, 'pessoa', 'pessoas')}?`, text: `Cada pessoa abaixo recebe um e-mail dizendo que o turno dela está cheio, e você recebe um resumo em ${cfg.to}. Quem já foi avisado de um turno não recebe de novo.` + (plan.needy.length ? ` Quem marcou o turno como necessidade (NEC) não recebe: ${[...new Set(plan.needy.map(i => i.name))].slice(0, 8).join(', ')}${new Set(plan.needy.map(i => i.name)).size > 8 ? '…' : ''}.` : ''), body: ul, ok: 'Enviar e-mails' });
     if (!yes) return;
   }
   S.alertBusy = true; S.alertMsg = 'Enviando…'; renderAlertBtn();
@@ -1926,7 +1939,7 @@ async function sendAlerts() {
     }
     if (adminItems.length || notified.length) {
       S.alertMsg = 'Enviando resumo…'; renderAlertBtn();
-      const m = alertMail({ admin: adminItems, notified, failed, noMail: plan.noMail });
+      const m = alertMail({ admin: adminItems, notified, failed, noMail: plan.noMail, needy: plan.needy });
       try { await mailSend(cfg.to, cfg.from, m.subject, m.text); adminOk = true; adminItems.forEach(i => S.alertLocal.add('a:' + i.key)); }
       catch (e) { if (e && e.code === 'nomcp') throw e; firstErr = firstErr || e; }
     }
